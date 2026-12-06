@@ -4,10 +4,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 __all__ = [
+    "energy_new_actual",
+    "feet_slip",
     "joint_pos_target_l2",
+    "LinVelCommandLevels",
 ]
 
 # Forward stable MDP terms lazily, then override with environment-specific terms below.
 from isaaclab.envs.mdp import *  # noqa: F401, F403
 
-from .rewards import joint_pos_target_l2
+from .curriculums import LinVelCommandLevels
+from .rewards import energy_new_actual, feet_slip, joint_pos_target_l2
