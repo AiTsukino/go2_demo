@@ -110,10 +110,16 @@ class CommandsCfg:
 @configclass
 class ActionsCfg:
     """Action specifications for the MDP."""
-    
-    joint_pos = mdp.JointPositionActionCfg(asset_name="robot", joint_names=[".*"], 
-                                           scale={".*_hip_joint": 0.125,".*_thigh_joint": 0.25,".*_calf_joint": 0.25,}, 
-                                           use_default_offset=True)
+
+    joint_pos = mdp.DelayedJointPositionActionCfg(
+        asset_name="robot",
+        joint_names=[".*"],
+        scale={".*_hip_joint": 0.125, ".*_thigh_joint": 0.25, ".*_calf_joint": 0.25},
+        use_default_offset=True,
+        # 15-25 ms command/actuator latency at physics_dt = 0.005 s (3-5 physics substeps).
+        min_delay=3,
+        max_delay=5,
+    )
     
 
 @configclass

@@ -1,22 +1,36 @@
-import os
+from pathlib import Path
+
+from isaaclab_newton.sim.schemas import NewtonArticulationCfg
+from isaaclab_physx.sim.schemas import PhysxArticulationCfg, PhysxRigidBodyCfg
 
 import isaaclab.sim as sim_utils
-
-# from unitree_rl_lab.assets.robots import unitree_actuators
-from isaaclab.actuators import DCMotorCfg, IdealPDActuatorCfg, ImplicitActuatorCfg
+from isaaclab.actuators import DCMotorCfg
 from isaaclab.assets.articulation import ArticulationCfg
-from isaaclab.utils import configclass
 
-UNITREE_MODEL_DIR = "E:/Issaclab/strinova_project/go2_demo/src/go2_demo/assets/robot/unitree_model"
+UNITREE_MODEL_DIR = (Path(__file__).resolve().parent / "unitree_model").as_posix()
 
 UNITREE_GO2_CFG = ArticulationCfg(
-    # spawn=UnitreeUrdfFileCfg(
-    #     asset_path=f"{UNITREE_ROS_DIR}/robots/go2_description/urdf/go2_description.urdf",
-    # ),
     soft_joint_pos_limit_factor=0.9,
     spawn=sim_utils.UsdFileCfg(
         usd_path=f"{UNITREE_MODEL_DIR}/Go2/usd/go2.usd",
         activate_contact_sensors=True,
+        rigid_props=PhysxRigidBodyCfg(
+            disable_gravity=False,
+            retain_accelerations=False,
+            linear_damping=0.0,
+            angular_damping=0.0,
+            max_linear_velocity=1000.0,
+            max_angular_velocity=1000.0,
+            max_depenetration_velocity=1.0,
+        ),
+        articulation_props=[
+            PhysxArticulationCfg(
+                enabled_self_collisions=False,
+                solver_position_iteration_count=4,
+                solver_velocity_iteration_count=0,
+            ),
+            NewtonArticulationCfg(self_collision_enabled=False),
+        ],
     ),
     init_state=ArticulationCfg.InitialStateCfg(
         pos=(0.0, 0.0, 0.4),
@@ -30,22 +44,20 @@ UNITREE_GO2_CFG = ArticulationCfg(
         joint_vel={".*": 0.0},
     ),
     actuators={
-        "GO2HV": DCMotorCfg(
-            joint_names_expr=[".*"],
-            actuator_effort_limit=23.5,
-            saturation_effort=23.5,
-            actuator_velocity_limit=30.0,
+        "base_legs": DCMotorCfg(
+            joint_names_expr=[".*_hip_joint", ".*_thigh_joint", ".*_calf_joint"],
+            # The Go2 calf sits behind an extra 1.92:1 knee reduction, giving higher
+            # joint-side torque and lower no-load speed than hip/thigh (matches go2.usd).
+            actuator_effort_limit={".*_hip_joint": 23.7, ".*_thigh_joint": 23.7, ".*_calf_joint": 45.43},
+            saturation_effort={".*_hip_joint": 23.7, ".*_thigh_joint": 23.7, ".*_calf_joint": 45.43},
+            actuator_velocity_limit={".*_hip_joint": 30.1, ".*_thigh_joint": 30.1, ".*_calf_joint": 15.70},
+            # Mass-scaled PD gains for 16.09 kg Go2 (preserves Go1's Kp=20/Kd=0.5 damping ratio
+            # without sagging below target height or turning legs into an underdamped pogo spring).
             stiffness=25.0,
-            damping=0.5,
-            friction=0.01,
+            damping=0.7,
+            friction=0.0,
+            # Reflected rotor inertia (I_rotor * N^2) for 6.33:1 hip/thigh and ~12.15:1 calf gearing.
+            armature={".*_hip_joint": 0.004, ".*_thigh_joint": 0.004, ".*_calf_joint": 0.015},
         ),
     },
-    # # fmt: off
-    # joint_sdk_names=[
-    #     "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
-    #     "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
-    #     "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint",
-    #     "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint"
-    # ],
-    # # fmt: on
 )
