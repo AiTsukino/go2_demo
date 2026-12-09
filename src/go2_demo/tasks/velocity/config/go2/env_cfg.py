@@ -110,10 +110,13 @@ class CommandsCfg:
 @configclass
 class ActionsCfg:
     """Action specifications for the MDP."""
-    
-    joint_pos = mdp.JointPositionActionCfg(asset_name="robot", joint_names=[".*"], 
-                                           scale={".*_hip_joint": 0.125,".*_thigh_joint": 0.25,".*_calf_joint": 0.25,}, 
-                                           use_default_offset=True)
+
+    joint_pos = mdp.JointPositionActionCfg(
+        asset_name="robot",
+        joint_names=[".*"],
+        scale={".*_hip_joint": 0.125, ".*_thigh_joint": 0.25, ".*_calf_joint": 0.25},
+        use_default_offset=True,
+    )
     
 
 @configclass
