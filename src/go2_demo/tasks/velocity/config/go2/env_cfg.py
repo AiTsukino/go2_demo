@@ -25,6 +25,8 @@ from isaaclab.utils.noise import UniformNoiseCfg as Unoise
 from isaaclab.visualizers import VisualizerCfg
 from isaaclab_physx.physics import PhysxCfg
 
+from isaaclab_tasks.contrib.dr_legs.mdp.rewards import ActionRate2L2
+
 from ... import mdp
 
 ##
@@ -44,30 +46,23 @@ class VelocitySceneCfg(InteractiveSceneCfg):
     """Configuration for a cart-pole scene."""
 
     # ground plane
-    ground = AssetBaseCfg(
+    # ground = AssetBaseCfg(
+    #     prim_path="/World/ground",
+    #     spawn=sim_utils.GroundPlaneCfg(size=(100.0, 100.0)),
+    # )
+    # 超平坦地形
+    terrain = TerrainImporterCfg(
         prim_path="/World/ground",
-        spawn=sim_utils.GroundPlaneCfg(size=(100.0, 100.0)),
+        terrain_type="plane",
+        collision_group=-1,
+        physics_material=sim_utils.RigidBodyMaterialCfg(
+            friction_combine_mode="multiply",
+            restitution_combine_mode="multiply",
+            static_friction=1.0,
+            dynamic_friction=1.0,
+        ),
+        debug_vis=False,
     )
-    # terrain = TerrainImporterCfg(
-    #         prim_path="/World/ground",
-    #         terrain_type="generator",
-    #         terrain_generator=ROUGH_TERRAINS_CFG,
-    #         max_init_terrain_level=5,
-    #         collision_group=-1,
-    #         physics_material=sim_utils.RigidBodyMaterialCfg(
-    #             friction_combine_mode="multiply",
-    #             restitution_combine_mode="multiply",
-    #             static_friction=1.0,
-    #             dynamic_friction=1.0,
-    #         ),
-    #         visual_material=sim_utils.MdlFileCfg(
-    #             mdl_path=f"{ISAACLAB_NUCLEUS_DIR}/Materials/TilesMarbleSpiderWhiteBrickBondHoned/
-    #             TilesMarbleSpiderWhiteBrickBondHoned.mdl",
-    #             project_uvw=True,
-    #             texture_scale=(0.25, 0.25),
-    #         ),
-    #         debug_vis=False,
-    #     )
     
     # robot
     robot: ArticulationCfg = replace(RobotCFG, prim_path="{ENV_REGEX_NS}/Robot")
@@ -128,21 +123,30 @@ class ObservationsCfg:
     class PolicyCfg(ObsGroup):
         """Observations for policy group."""
         # observation terms (order preserved)
-        base_lin_vel = ObsTerm(func=mdp.base_lin_vel, noise=Unoise(n_min=-0.1, n_max=0.1))
-        base_ang_vel = ObsTerm(func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2))
+        base_lin_vel = ObsTerm(
+            func=mdp.base_lin_vel, noise=Unoise(n_min=-0.1, n_max=0.1), clip=(-100.0, 100.0), scale=1.0
+        )
+        base_ang_vel = ObsTerm(
+            func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2), clip=(-100.0, 100.0), scale=0.2
+        )
         projected_gravity = ObsTerm(
             func=mdp.projected_gravity,
             noise=Unoise(n_min=-0.05, n_max=0.05),
+            clip=(-100.0, 100.0),
         )
-        velocity_commands = ObsTerm(func=mdp.generated_commands, params={"command_name": "base_velocity"})
-        joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01))
-        joint_vel = ObsTerm(func=mdp.joint_vel_rel, noise=Unoise(n_min=-1.5, n_max=1.5))
-        actions = ObsTerm(func=mdp.last_action)
+        velocity_commands = ObsTerm(
+            func=mdp.generated_commands, params={"command_name": "base_velocity"}, clip=(-100.0, 100.0)
+        )
+        joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01), clip=(-100.0, 100.0))
+        joint_vel = ObsTerm(
+            func=mdp.joint_vel_rel, noise=Unoise(n_min=-1.5, n_max=1.5), clip=(-100.0, 100.0), scale=0.05
+        )
+        joint_effort = ObsTerm(func=mdp.joint_effort, scale=0.01, clip=(-100.0, 100.0))
+        last_actions = ObsTerm(func=mdp.last_action, clip=(-100.0, 100.0))
         height_scan = ObsTerm(
             func=mdp.height_scan,
             params={"sensor_cfg": SceneEntityCfg("height_scanner")},
-            noise=Unoise(n_min=-0.1, n_max=0.1),
-            clip=(-1.0, 1.0),
+            clip=(-1.0, 5.0),
         )
         def __post_init__(self):
             self.enable_corruption = True
@@ -151,22 +155,60 @@ class ObservationsCfg:
     policy: PolicyCfg = PolicyCfg()
     
     @configclass
-    class CriticCfg(ObsGroup):
-        base_lin_vel = ObsTerm(func=mdp.base_lin_vel, noise=Unoise(n_min=-0.1, n_max=0.1))
-        base_ang_vel = ObsTerm(func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2))
+    class StudentCfg(ObsGroup):
+        """Deployable observations used by the recurrent student policy."""
+
+        base_ang_vel = ObsTerm(
+            func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2), clip=(-100.0, 100.0), scale=0.2
+        )
         projected_gravity = ObsTerm(
             func=mdp.projected_gravity,
             noise=Unoise(n_min=-0.05, n_max=0.05),
+            clip=(-100.0, 100.0),
         )
-        velocity_commands = ObsTerm(func=mdp.generated_commands, params={"command_name": "base_velocity"})
-        joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01))
-        joint_vel = ObsTerm(func=mdp.joint_vel_rel, noise=Unoise(n_min=-1.5, n_max=1.5))
-        actions = ObsTerm(func=mdp.last_action)
+        velocity_commands = ObsTerm(
+            func=mdp.generated_commands, params={"command_name": "base_velocity"}, clip=(-100.0, 100.0)
+        )
+        joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01), clip=(-100.0, 100.0))
+        joint_vel = ObsTerm(
+            func=mdp.joint_vel_rel, noise=Unoise(n_min=-1.5, n_max=1.5), clip=(-100.0, 100.0), scale=0.05
+        )
+        joint_effort = ObsTerm(func=mdp.joint_effort, scale=0.01, clip=(-100.0, 100.0))
+        last_actions = ObsTerm(func=mdp.last_action, clip=(-100.0, 100.0))
+
+        def __post_init__(self):
+            self.enable_corruption = True
+            self.concatenate_terms = True
+
+    student: StudentCfg = StudentCfg()
+
+    
+    @configclass
+    class CriticCfg(ObsGroup):
+        base_lin_vel = ObsTerm(
+            func=mdp.base_lin_vel, noise=Unoise(n_min=-0.1, n_max=0.1), clip=(-100.0, 100.0), scale=1.0
+        )
+        base_ang_vel = ObsTerm(
+            func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2), clip=(-100.0, 100.0), scale=0.2
+        )
+        projected_gravity = ObsTerm(
+            func=mdp.projected_gravity,
+            noise=Unoise(n_min=-0.05, n_max=0.05),
+            clip=(-100.0, 100.0),
+        )
+        velocity_commands = ObsTerm(
+            func=mdp.generated_commands, params={"command_name": "base_velocity"}, clip=(-100.0, 100.0)
+        )
+        joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01), clip=(-100.0, 100.0))
+        joint_vel = ObsTerm(
+            func=mdp.joint_vel_rel, noise=Unoise(n_min=-1.5, n_max=1.5), clip=(-100.0, 100.0), scale=0.05
+        )
+        joint_effort = ObsTerm(func=mdp.joint_effort, scale=0.01, clip=(-100.0, 100.0))
+        last_actions = ObsTerm(func=mdp.last_action, clip=(-100.0, 100.0))
         height_scan = ObsTerm(
             func=mdp.height_scan,
             params={"sensor_cfg": SceneEntityCfg("height_scanner")},
-            noise=Unoise(n_min=-0.1, n_max=0.1),
-            clip=(-1.0, 1.0),
+            clip=(-1.0, 5.0),
         )
     critic: CriticCfg = CriticCfg()
 
@@ -199,7 +241,44 @@ class EventCfg:
     )
 
 
-# 奖励函数
+# @configclass
+# class AEREventCfg(EventCfg):
+#     robot_material = EventTerm(
+#         func=mdp.randomize_rigid_body_material,
+#         mode="startup",
+#         params={
+#             "asset_cfg": SceneEntityCfg("robot"),
+#             "static_friction_range": (0.05, 1.5),
+#             "dynamic_friction_range": (0.05, 1.5),
+#             "restitution_range": (0.0, 0.0),
+#             "num_buckets": 64,
+#             "make_consistent": True,
+#         },
+#     )
+#     base_mass = EventTerm(
+#         func=mdp.randomize_rigid_body_mass,
+#         mode="startup",
+#         params={
+#             "asset_cfg": SceneEntityCfg("robot", body_names="base"),
+#             "mass_distribution_params": (-0.1, 3.0),
+#             "operation": "add",
+#         },
+#     )
+
+#     def __post_init__(self) -> None:
+#         self.reset_base = replace(
+#             self.reset_base,
+#             params={
+#                 **self.reset_base.params,
+#                 "velocity_range": dict.fromkeys(self.reset_base.params["velocity_range"], (-0.5, 0.5)),
+#             },
+#         )
+#         self.reset_robot_joints = replace(
+#             self.reset_robot_joints,
+#             params={"position_range": (0.5, 1.5), "velocity_range": (0.0, 0.0)},
+#         )
+
+
 # 奖励函数
 @configclass
 class RewardsCfg:
@@ -240,6 +319,7 @@ class RewardsCfg:
     joint_acc = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
     # 惩罚相邻时刻动作变化过大
     action_rate = RewTerm(func=mdp.action_rate_l2, weight=-0.01)
+    action_smoothness_2 = RewTerm(func=ActionRate2L2, weight=-0.01)
     # 惩罚脚接触地面时的滑动（水平速度）
     feet_slip = RewTerm(
         func=mdp.feet_slip,
@@ -258,6 +338,15 @@ class RewardsCfg:
         params={
             "threshold": 1,
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=["Head_.*", ".*_hip", ".*_thigh", ".*_calf"]),
+        },
+    )
+    base_height = RewTerm(
+        func=mdp.base_height_l2,
+        weight=-30.0,
+        params={
+            "target_height": 0.3,
+            "asset_cfg": SceneEntityCfg("robot"),
+            "sensor_cfg": SceneEntityCfg("height_scanner"),
         },
     )
 
@@ -347,7 +436,8 @@ class GO2RobotDemoEnv(ManagerBasedRLEnvCfg):
     events: EventCfg = EventCfg()
     rewards: RewardsCfg = RewardsCfg()
     terminations: TerminationsCfg = TerminationsCfg()
-
+    curriculum: CurriculumCfg = CurriculumCfg()
+    
     def __post_init__(self) -> None:
         # 每 4 个物理步更新一次策略动作，控制频率为 50 Hz。
         self.decimation = 4
@@ -367,8 +457,5 @@ class GO2RobotDemoEnv(ManagerBasedRLEnvCfg):
 
 @configclass
 class GO2AERCurriculumEnvCfg(GO2RobotDemoEnv):
-    curriculum: CurriculumCfg = CurriculumCfg()
     commands: AERCommandsCfg = AERCommandsCfg()
-
-    def __post_init__(self):
-        super().__post_init__()
+    # events: AEREventCfg = AEREventCfg()

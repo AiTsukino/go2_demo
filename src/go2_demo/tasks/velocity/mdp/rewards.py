@@ -51,12 +51,3 @@ def feet_slip(env, sensor_cfg: SceneEntityCfg, asset_cfg: SceneEntityCfg):
     contacts = forces.norm(dim=-1).amax(dim=1) > 1.0
     feet_vel_xy = robot.data.body_lin_vel_w.torch[:, asset_cfg.body_ids, :2]
     return (contacts * feet_vel_xy.square().sum(dim=-1)).sum(dim=-1)
-    # contact_sensor = env.scene.sensors[sensor_cfg.name]
-    # asset = env.scene[asset_cfg.name]
-
-    # forces = contact_sensor.data.net_normal_forces_w_history.torch
-    # foot_forces = forces[:, :, sensor_cfg.body_ids, :]
-    # contacts = foot_forces.norm(dim=-1).amax(dim=1) > 1.0
-
-    # feet_vel_xy = asset.data.body_lin_vel_w.torch[:, asset_cfg.body_ids, :2]
-    # return torch.sum(contacts * feet_vel_xy.square().sum(dim=-1), dim=1)
