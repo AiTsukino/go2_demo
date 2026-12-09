@@ -18,9 +18,8 @@ from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sensors import ContactSensorCfg, RayCasterCfg, patterns
 from isaaclab.terrains import TerrainImporterCfg
-from isaaclab.terrains.config.rough import ROUGH_TERRAINS_CFG
 from isaaclab.utils import configclass, replace
-from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR, ISAACLAB_NUCLEUS_DIR
+from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 from isaaclab.utils.noise import UniformNoiseCfg as Unoise
 from isaaclab.visualizers import VisualizerCfg
 from isaaclab_physx.physics import PhysxCfg
@@ -67,15 +66,8 @@ class VelocitySceneCfg(InteractiveSceneCfg):
     # robot
     robot: ArticulationCfg = replace(RobotCFG, prim_path="{ENV_REGEX_NS}/Robot")
 
-    height_scanner = RayCasterCfg(
-        prim_path="{ENV_REGEX_NS}/Robot/base",
-        offset=RayCasterCfg.OffsetCfg(pos=(0.0, 0.0, 20.0)),
-        ray_alignment="yaw",
-        pattern_cfg=patterns.GridPatternCfg(resolution=0.1, size=(1.6, 1.0)),
-        debug_vis=False,
-        mesh_prim_paths=["/World/ground"],
-        global_world_only=True,
-    )
+    # 平地任务不需要 187 维射线高度图；保留字段为 None 便于后续粗糙地形子类覆写。
+    height_scanner: RayCasterCfg | None = None
     contact_forces = ContactSensorCfg(prim_path="{ENV_REGEX_NS}/Robot/[^/]*", history_length=3, track_air_time=True)
     # lights
     sky_light = AssetBaseCfg(
@@ -145,12 +137,9 @@ class ObservationsCfg:
             func=mdp.joint_vel_rel, noise=Unoise(n_min=-1.5, n_max=1.5), clip=(-100.0, 100.0), scale=0.05
         )
         joint_effort = ObsTerm(func=mdp.joint_effort, scale=0.01, clip=(-100.0, 100.0))
-        last_actions = ObsTerm(func=mdp.last_action, clip=(-100.0, 100.0))
-        height_scan = ObsTerm(
-            func=mdp.height_scan,
-            params={"sensor_cfg": SceneEntityCfg("height_scanner")},
-            clip=(-1.0, 5.0),
-        )
+        # 仅给动作项开 2 步原生历史（a_{t-2}, a_{t-1}，24 维），对齐 ActionRate2L2 二阶平滑与 wtw_new 的 observe_two_prev_actions。
+        last_actions = ObsTerm(func=mdp.last_action, clip=(-100.0, 100.0), history_length=2, flatten_history_dim=True)
+
         def __post_init__(self):
             self.enable_corruption = True
             self.concatenate_terms = True
@@ -207,12 +196,12 @@ class ObservationsCfg:
             func=mdp.joint_vel_rel, noise=Unoise(n_min=-1.5, n_max=1.5), clip=(-100.0, 100.0), scale=0.05
         )
         joint_effort = ObsTerm(func=mdp.joint_effort, scale=0.01, clip=(-100.0, 100.0))
-        last_actions = ObsTerm(func=mdp.last_action, clip=(-100.0, 100.0))
-        height_scan = ObsTerm(
-            func=mdp.height_scan,
-            params={"sensor_cfg": SceneEntityCfg("height_scanner")},
-            clip=(-1.0, 5.0),
-        )
+        last_actions = ObsTerm(func=mdp.last_action, clip=(-100.0, 100.0), history_length=2, flatten_history_dim=True)
+
+        def __post_init__(self):
+            self.enable_corruption = False
+            self.concatenate_terms = True
+
     critic: CriticCfg = CriticCfg()
 
 
@@ -349,19 +338,20 @@ class RewardsCfg:
         params={
             "target_height": 0.3,
             "asset_cfg": SceneEntityCfg("robot"),
-            "sensor_cfg": SceneEntityCfg("height_scanner"),
+            "sensor_cfg": None,
         },
     )
 
 
 @configclass
 class AERCommandsCfg(CommandsCfg):
+    # 对齐 AER 初始全向指令空间，打破纯前向并脚跳吸引子，并保持低速行走区间密度。
     base_velocity = replace(
         CommandsCfg().base_velocity,
         heading_command=False,
         ranges=mdp.UniformVelocityCommandCfg.Ranges(
-            lin_vel_x=(0.2, 1.2),
-            lin_vel_y=(0.0, 0.0),
+            lin_vel_x=(-1.0, 1.0),
+            lin_vel_y=(-0.5, 0.5),
             ang_vel_z=(-1.0, 1.0),
             heading=None,
         ),
@@ -388,10 +378,29 @@ class CurriculumCfg:
         func=mdp.LinVelCommandLevels,
         params={
             "reward_name": "track_lin_vel_xy_exp",
-            "limit_x": (0.2, 6.0),
-            "limit_y": (-0.3, 0.3),
+            "ang_reward_name": "track_ang_vel_z_exp",
+            "limit_x": (-1.5, 2.5),
+            "limit_y": (-1.0, 1.0),
             "increment": 0.1,
             "threshold": 0.8,
+            "ang_threshold": 0.7,
+        },
+    )
+
+
+@configclass
+class AERCurriculumCfg(CurriculumCfg):
+    # 课程上限对齐 AER 论文图 2（0 -> 2.5 m/s），并同时以线速度 + 偏航跟踪达标为门控，避免过早稀释低速区间。
+    lin_vel_levels = CurrTerm(
+        func=mdp.LinVelCommandLevels,
+        params={
+            "reward_name": "track_lin_vel_xy_exp",
+            "ang_reward_name": "track_ang_vel_z_exp",
+            "limit_x": (-1.5, 2.5),
+            "limit_y": (-0.6, 0.6),
+            "increment": 0.1,
+            "threshold": 0.8,
+            "ang_threshold": 0.7,
         },
     )
 
@@ -461,4 +470,5 @@ class GO2RobotDemoEnv(ManagerBasedRLEnvCfg):
 @configclass
 class GO2AERCurriculumEnvCfg(GO2RobotDemoEnv):
     commands: AERCommandsCfg = AERCommandsCfg()
+    curriculum: AERCurriculumCfg = AERCurriculumCfg()
     # events: AEREventCfg = AEREventCfg()
