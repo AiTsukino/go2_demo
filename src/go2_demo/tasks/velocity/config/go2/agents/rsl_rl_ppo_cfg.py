@@ -12,7 +12,10 @@ from isaaclab_rl.rsl_rl import (
     RslRlOnPolicyRunnerCfg,
     RslRlPpoAlgorithmCfg,
     RslRlRNNModelCfg,
+    RslRlSymmetryCfg,
 )
+
+from .symmetry import augment_go2
 
 
 @configclass
@@ -46,6 +49,12 @@ class PPORunnerCfg(RslRlOnPolicyRunnerCfg):
         lam=0.95,
         desired_kl=0.01,
         max_grad_norm=1.0,
+        symmetry_cfg=RslRlSymmetryCfg(
+            use_data_augmentation=True,
+            use_mirror_loss=False,
+            data_augmentation_func=augment_go2,
+            mirror_loss_coeff=0.0,
+        ),
     )
 
 

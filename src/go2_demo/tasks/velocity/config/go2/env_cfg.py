@@ -137,7 +137,8 @@ class ObservationsCfg:
             func=mdp.joint_vel_rel, noise=Unoise(n_min=-1.5, n_max=1.5), clip=(-100.0, 100.0), scale=0.05
         )
         joint_effort = ObsTerm(func=mdp.joint_effort, scale=0.01, clip=(-100.0, 100.0))
-        # 仅给动作项开 2 步原生历史（a_{t-2}, a_{t-1}，24 维），对齐 ActionRate2L2 二阶平滑与 wtw_new 的 observe_two_prev_actions。
+        # 动作项保留 2 步历史（a_{t-2}, a_{t-1}，24 维）。
+        # 对齐 ActionRate2L2 二阶平滑与 wtw_new 的 observe_two_prev_actions。
         last_actions = ObsTerm(func=mdp.last_action, clip=(-100.0, 100.0), history_length=2, flatten_history_dim=True)
 
         def __post_init__(self):
@@ -409,34 +410,6 @@ class AERCurriculumCfg(CurriculumCfg):
 ##
 
 
-# @configclass
-# class GO2RobotDemoEnv(ManagerBasedRLEnvCfg):
-#     """Configuration for the cart-pole environment."""
-
-#     # Scene settings
-#     scene: VelocitySceneCfg = VelocitySceneCfg(num_envs=4096, env_spacing=4.0)
-#     # Basic settings
-#     commands: CommandsCfg = CommandsCfg()
-#     observations: ObservationsCfg = ObservationsCfg()
-#     actions: ActionsCfg = ActionsCfg()
-#     events: EventCfg = EventCfg()
-#     # MDP settings
-#     rewards: RewardsCfg = RewardsCfg()
-#     terminations: TerminationsCfg = TerminationsCfg()
-
-#     # Post initialization
-#     def __post_init__(self) -> None:
-#         """Post initialization."""
-#         # general settings
-#         self.decimation = 2
-#         self.episode_length_s = 5
-#         # visualizer camera settings
-#         self.sim.visualizer_cfgs = VisualizerCfg(eye=(8.0, 0.0, 5.0))
-#         # simulation settings
-#         self.sim.dt = 1 / 120
-#         self.sim.render_interval = self.decimation
-#         self.sim.physics = PhysxCfg()
-
 @configclass
 class GO2RobotDemoEnv(ManagerBasedRLEnvCfg):
     """Go2 平地速度跟踪环境配置。"""
@@ -471,4 +444,3 @@ class GO2RobotDemoEnv(ManagerBasedRLEnvCfg):
 class GO2AERCurriculumEnvCfg(GO2RobotDemoEnv):
     commands: AERCommandsCfg = AERCommandsCfg()
     curriculum: AERCurriculumCfg = AERCurriculumCfg()
-    # events: AEREventCfg = AEREventCfg()
