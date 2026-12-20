@@ -11,6 +11,9 @@ logs/
 outputs/
 videos/
 wandb/
+unitree_mujoco/
+unitree_mujoco-main/
+*_runtime.xml
 
 .vscode/settings.json
 .vscode/launch.json
